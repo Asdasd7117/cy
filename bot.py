@@ -1,18 +1,23 @@
 import requests
 import pandas as pd
 import time
-import telegram
 from datetime import datetime
 
 # ====== SETTINGS ======
-ALPHA_VANTAGE_API_KEY = "MCHOM7FKNFXPJTEE"  # ضع مفتاحك هنا
-BOT_TOKEN = "8443614197:AAFF5awBt6UX3ZAcxsosWuDkVUUq8GOmuRg"             # ضع توكن بوت تيليجرام هنا
-CHAT_ID = "6814152338"                 # ضع رقم الشات هنا
+ALPHA_VANTAGE_API_KEY = "MCHOM7FKNFXPJTEE"
+BOT_TOKEN = "8443614197:AAFF5awBt6UX3ZAcxsosWuDkVUUq8GOmuRg"
+CHAT_ID = "6814152338"
 
 SYMBOL = "XAUUSD"
 INTERVAL = "15min"
 
-bot = telegram.Bot(token=BOT_TOKEN)
+def send_telegram(message):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    data = {
+        "chat_id": CHAT_ID,
+        "text": message
+    }
+    requests.post(url, data=data)
 
 def get_gold_data():
     url = (
@@ -21,45 +26,43 @@ def get_gold_data():
         f"&interval={INTERVAL}&apikey={ALPHA_VANTAGE_API_KEY}"
     )
     r = requests.get(url).json()
-    data = r[f"Time Series FX ({INTERVAL})"]
-    df = pd.DataFrame(data).T.astype(float)
+    if f"Time Series FX ({INTERVAL})" not in r:
+        return None
+
+    df = pd.DataFrame(r[f"Time Series FX ({INTERVAL})"]).T.astype(float)
     df.columns = ["open", "high", "low", "close"]
     return df
 
 def analyze():
     df = get_gold_data()
+    if df is None or len(df) < 200:
+        return None
 
     df["ema200"] = df["close"].ewm(span=200).mean()
-    df["rsi"] = 100 - (100 / (1 + df["close"].diff().clip(lower=0).rolling(14).mean() /
-                               df["close"].diff().clip(upper=0).abs().rolling(14).mean()))
-
     last = df.iloc[-1]
-    price = last["close"]
 
-    if price > last["ema200"] and last["rsi"] > 55:
-        return "BUY", price
-    elif price < last["ema200"] and last["rsi"] < 45:
-        return "SELL", price
+    if last["close"] > last["ema200"]:
+        return "BUY", last["close"]
+    elif last["close"] < last["ema200"]:
+        return "SELL", last["close"]
+
     return None
-
-def send_signal(signal, price):
-    msg = f"""
-🟡 GOLD XAUUSD
-⏱️ 15 MIN
-
-📢 SIGNAL: {signal}
-💰 PRICE: {price:.2f}
-
-🕒 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}
-"""
-    bot.send_message(chat_id=CHAT_ID, text=msg)
 
 while True:
     try:
         result = analyze()
         if result:
             side, price = result
-            send_signal(side, price)
+            msg = f"""
+🟡 GOLD XAUUSD
+⏱️ 15 MIN
+
+📢 SIGNAL: {side}
+💰 PRICE: {price:.2f}
+🕒 {datetime.utcnow().strftime('%H:%M UTC')}
+"""
+            send_telegram(msg)
+
         time.sleep(900)  # كل 15 دقيقة
     except Exception as e:
         print(e)
